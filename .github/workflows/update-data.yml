@@ -2,11 +2,14 @@ name: Update arrivals data
 
 on:
   schedule:
-    # 2× per hour at :01/:31 (owner's call 2026-10-14, down from 4×). The
-    # cron-job.org pinger (HANDOFF §9, job 8646758) dispatches the same slots;
-    # this schedule is only the backstop if the pinger dies — the concurrency
-    # group below serialises the rare double-fire. GitHub under-fires schedules.
-    - cron: "1,31 * * * *"
+    # Every 2 hours at :05 (owner's call 2026-12-01, down from 2×/hour: "I am
+    # fine with updates every two hours... 00.05 2.05 4.05"). Cron is UTC, so
+    # Madrid wall-clock lands on odd hours in winter and even in summer — the
+    # 2-h spacing is the deal, not the parity. The cron-job.org pinger (HANDOFF
+    # §9, job 8646758) is meant to dispatch the same slots; GitHub under-fires
+    # schedules badly (measured again Nov 2026: ~3.5 runs/day at a 48/day cron,
+    # 98 events in 28 days), so when the pinger is alive IT carries the cadence.
+    - cron: "5 */2 * * *"
   workflow_dispatch: {}        # manual run from the Actions tab AND the cron-job.org pinger
                                # that guarantees the cadence (HANDOFF §9); the
                                # schedule: below is only a backstop — GitHub under-fires it

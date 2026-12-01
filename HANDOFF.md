@@ -39,7 +39,7 @@ commits `data.json`, and GitHub Pages serves the static files. The visitor's bro
 only downloads `index.html` + `data.json`.
 
 ```
-GitHub Actions (cron ~30 min)          GitHub Pages (free static host)      Phone
+GitHub Actions (cron ~2 h)             GitHub Pages (free static host)      Phone
   python scrape.py  ──commit data.json──►  index.html + data.json  ──fetch──►  renders
 ```
 
@@ -208,7 +208,7 @@ GitHub → **Actions → "Update arrivals data" → Run workflow** (this is `wor
 
 ## 6. GIT GOTCHAS — read before pushing (this is where things break)
 
-1. **The cron commits `data.json` every ~30 min (:01/:31)**, so your local `main` is almost always
+1. **The cron commits `data.json` every ~2 h (:05 UTC)**, so your local `main` is almost always
    behind the remote. **Always `git pull --rebase origin main` before `git push`.** Your
    code commits (which don't touch `data.json`) rebase cleanly on top of the bot's commits.
 2. **Do NOT stage/commit/delete `data.json` yourself.** It's cron-owned. If you touched it
@@ -309,9 +309,14 @@ The job (cron-job.org free plan; account: owner's Gmail login, created 2026-10-1
 console at console.cron-job.org, job id 8646758):
 
 - **URL:** `https://api.github.com/repos/amouddoumad/amouddoumad.github.io/actions/workflows/update-data.yml/dispatches`
-- **Method:** POST · **Schedule:** custom crontab **`1,31 * * * *`** — two slots an
-  hour at :01/:31 (owner's cadence call of 2026-10-14, down from the earlier
-  four-slot design), matching the workflow's `schedule:` backstop.
+- **Method:** POST · **Schedule:** custom crontab **`5 */2 * * *`** — every 2 hours
+  at :05 (owner's cadence call of 2026-12-01: "I am fine with updates every two
+  hours... 00.05 2.05 4.05 etc"), matching the workflow's `schedule:` backstop.
+  Earlier designs: `1,31 * * * *` (two slots/hour, 2026-10-14) and a four-slot spec
+  before that. **NOTE (2026-12-01): the job in the cron-job.org console still carries
+  the old `1,31 * * * *` until the owner edits it there — same place as the PAT
+  header. Over-firing the same slots is harmless anyway (each dispatch just runs the
+  pipeline once more); it is the UNDER-firing that hurts.**
   **Gotcha:** cron-job.org's crontab field is standard **5-field** cron
   (min hour dom mon wday). The old spec written here, `0 1,16,31,46 * * *`, was
   invalid — minute pinned to 0, "hour 31" — and the console only says
@@ -348,10 +353,11 @@ response codes. Cadence check — measures real refresh-commit gaps:
 
 ```bash
 git fetch -q origin main && git log origin/main --format="%ct %s" -200 \
-  | python -c "import sys,statistics;ts=[int(l.split()[0]) for l in sys.stdin if 'data: refresh' in l];g=[(a-b)/60 for a,b in zip(ts,ts[1:])];print('runs:',len(g),'median %.0f min  max %.0f min  >35min: %d'%(statistics.median(g),max(g),sum(1 for x in g if x>35)))"
+  | python -c "import sys,statistics;ts=[int(l.split()[0]) for l in sys.stdin if 'data: refresh' in l];g=[(a-b)/60 for a,b in zip(ts,ts[1:])];print('runs:',len(g),'median %.0f min  max %.0f min  >150min: %d'%(statistics.median(g),max(g),sum(1 for x in g if x>150)))"
 ```
 
-**Healthy = median ≤ 30 min** (nominal gap at two runs/hour is 30). If it drifts
+**Healthy = median ≤ 120 min** (nominal gap at the two-hourly cadence of 2026-12-01
+is 120; the backstop alone will sit well above this — that is the pinger's job). If it drifts
 back up: check the job is still active (cron-job.org pauses jobs on account
 inactivity / bouncing email, and pauses after repeated failures — e.g. while the
 Authorization header still holds the PAT placeholder) and that the PAT hasn't
@@ -613,9 +619,10 @@ back into its env file and a panel Start; the owner has not asked for this.
 ## 13. TL;DR for the impatient
 - Static site + GitHub workflow as the ONLY writer: its `schedule:` backstop fires
   unreliably (2–5 h gaps), so the cron-job.org pinger (§9) is what keeps the
-  cadence. The pinger is **built since 2026-10-14** (account + job 8646758, crontab
-  `1,31 * * * *` = two dispatches an hour at :01/:31, matching the workflow's
-  schedule). **Owner TODO, one paste:** create the fine-grained PAT per §9
+  cadence. The pinger is **built since 2026-10-14** (account + job 8646758; crontab
+  `5 */2 * * *` = every 2 h at :05 — owner's cadence call of 2026-12-01; the console
+  job may still show the old `1,31 * * * *` until edited there), matching the
+  workflow's schedule. **Owner TODO, one paste:** create the fine-grained PAT per §9
   (Actions: Read and write on this repo only), replace `Bearer REPLACE_WITH_PAT`
   in the job's Authorization header, press TEST RUN and expect **204**. Until that
   paste the pinger 401s and the backstop alone decides freshness. Both independent

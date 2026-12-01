@@ -9,7 +9,7 @@ to pay for.
 - `data.json` — the scraped arrivals data. Refreshed automatically by GitHub Actions.
 - `scrape.py` — standard-library Python scraper that writes `data.json`.
 - `.github/workflows/update-data.yml` — runs the scraper and commits `data.json`; triggered
-  every ~5 min by an external pinger (cron-job.org → `workflow_dispatch`) with the GitHub
+  every ~2 h by an external pinger (cron-job.org → `workflow_dispatch`) with the GitHub
   cron as a backstop, because GitHub's scheduled runs are best-effort and under-fire badly.
 
 ## How it works
@@ -21,7 +21,7 @@ by visitors, only by the scheduled job (once per run, shared by everyone).
 
 ```
 GitHub Actions (cron)          GitHub Pages (free static host)      Phone
-  every ~30 min                                                     
+  every ~2 h                                                       
   python scrape.py  ──commit──►  index.html + data.json  ──fetch──►  renders
 ```
 
@@ -35,7 +35,7 @@ GitHub Actions (cron)          GitHub Pages (free static host)      Phone
 4. **Turn on Pages:** repo **Settings → Pages → Build and deployment → Source:
    “Deploy from a branch” → Branch: `main` / `/ (root)` → Save.**
 5. **Run the scraper once now:** repo **Actions → “Update arrivals data” → Run
-   workflow.** (After that it runs every ~30 minutes on its own.)
+   workflow.** (After that it runs every ~2 hours on its own.)
 
 Your site is live at:
 
@@ -74,8 +74,12 @@ python -m http.server 8080
 
 ## Notes
 
-- **Freshness:** data is normally ≤30 min old — an external job (cron-job.org, job 8646758)
-  POSTs the `workflow_dispatch` API at :01 and :31, and the in-repo cron stays as a backstop.
+- **Freshness:** data is normally ≤2 h old — the in-repo cron fires every 2 hours at :05
+  (cadence set by the owner 2026-12-01), and an external job (cron-job.org, job 8646758)
+  is meant to POST the `workflow_dispatch` API on the same slots so the cadence actually
+  holds: GitHub under-fires schedules badly (measured again Nov 2026: ~3.5 events/day at a
+  48/day cron). The pinger only works once a fine-grained PAT (Actions: Read and write on
+  this repo) is pasted into its Authorization header — see HANDOFF §9.
   The header shows the scrape time. (A "datos de hace …" staleness badge used to appear when
   the data aged past 30 min; the owner had it removed 2026-10-21 — freshness is watched from
   CI, not shown to drivers.)
@@ -89,7 +93,7 @@ python -m http.server 8080
   regardless of the viewer's timezone.
 - **Resilience:** if a scrape fails (source briefly down), `scrape.py` keeps the
   previous `data.json` instead of publishing zeros.
-- **Commit history:** the cron commits `data.json` every ~30 min, so history is
+- **Commit history:** the cron commits `data.json` every ~2 h, so history is
   chatty. That's normal and harmless; squash/prune later if you like.
 - **Sources:**
   - Airport (live): https://www.aeropuertomadrid-barajas.com/eng/madrid-airport-flight-arrivals.htm
