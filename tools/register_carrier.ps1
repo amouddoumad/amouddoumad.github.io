@@ -12,8 +12,15 @@ if (-not (Test-Path 'C:\mad-refresh\tools\local_refresh.ps1')) {
 
 $action  = New-ScheduledTaskAction -Execute 'powershell.exe' `
   -Argument '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File C:\mad-refresh\tools\local_refresh.ps1'
-# first fire tomorrow local 00:05, then every 2 h; a missed anchor fires on wake
-$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddDays(1).AddMinutes(5) `
+# Anchor to the NEXT even-hour :05 from now (not midnight — a midnight anchor
+# meant 2026-12-01 evening had no slots at all and the carrier sat idle for
+# hours, which the owner rightly called out), then every 2 h; a missed anchor
+# fires on wake via StartWhenAvailable.
+$now  = Get-Date
+$h    = if ($now.Hour % 2 -eq 0) { $now.Hour } else { $now.Hour + 1 }
+$start = $now.Date.AddHours($h).AddMinutes(5)
+if ($start -le $now) { $start = $start.AddHours(2) }
+$trigger = New-ScheduledTaskTrigger -Once -At $start `
   -RepetitionInterval (New-TimeSpan -Hours 2)
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable `
   -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
