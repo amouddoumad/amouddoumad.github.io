@@ -298,6 +298,26 @@ first slot of a 12/day cron outright on 2026-12-01. The pinger below is now an
 paste the PAT and it adds more refreshes; leave it dead and the loops alone
 must hold the cadence. Everything below stays accurate about the job itself.
 
+**Third carrier, same day — the local carrier (`tools/local_refresh.ps1`).**
+The loops alone proved too weak on day one: on 2026-12-01 GitHub delivered
+ZERO schedule events across six consecutive slots (12:05→16:35 UTC) — the
+workflow sits `active`, GitHub simply does not create the runs. So a Windows
+Scheduled Task named **mad-arrivals-refresh** runs every 2 h on the owner's
+machine (any sign-in session; missed slots fire on wake via StartWhenAvailable):
+it hard-syncs a THROWAWAY clone at `C:\mad-refresh` (never edited by hand,
+`git reset --hard` at every run start — the development working tree is not
+touched), runs `scrape.py`, and pushes the usual `data: refresh arrivals`
+commit if data.json changed. Commits are signed as `Nacirbl` (the owner's
+stored credential) instead of the bot — that is expected; CI's own looping
+schedule and the local carrier race safely through the same rebase-and-drop
+logic. Diagnose it by `C:\mad-refresh\carrier.log` (one `scraped/pushed` line
+per run) and `Get-ScheduledTask -TaskName mad-arrivals-refresh`; re-register
+after script changes by running `tools/register_carrier.ps1` from the clone or
+removing the task with
+`Unregister-ScheduledTask -TaskName 'mad-arrivals-refresh' -Confirm:$false`.
+The cadence is now carried by three independent starters — the GitHub lottery,
+this machine, and (if pasted) the pinger — any one of which covers a slot.
+
 **Built.** The owner made the cron-job.org account on 2026-10-14 and the job below
 (id **8646758**, title "mad-arrivals dispatch") was created the same day through the
 console UI; the saved record was read back server-side and matches this spec. Until

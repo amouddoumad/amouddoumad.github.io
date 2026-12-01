@@ -79,9 +79,10 @@ python -m http.server 8080
   48/day cron and skips slots even at 12/day — so each scheduled run keeps itself
   alive inside the free runner: scrape, publish, sleep, re-scrape, every 2 h for
   ~4 h. Two offset cron streams feed the lottery; whichever landed last owns the
-  next slots. An external pinger (cron-job.org, job 8646758) can START extra runs
-  once a fine-grained PAT is pasted into its header — optional, not the carrier
-  (HANDOFF §9).
+  next slots. Two extra starters cover GitHub's misses: a Windows task on the
+  owner's machine (`tools/local_refresh.ps1`, every 2 h while signed in) and an
+  external pinger (cron-job.org, job 8646758) that needs a fine-grained PAT
+  pasted into its header — optional (HANDOFF §9).
   The header shows the scrape time. (A "datos de hace …" staleness badge used to appear when
   the data aged past 30 min; the owner had it removed 2026-10-21 — freshness is watched from
   CI, not shown to drivers.)
