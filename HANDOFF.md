@@ -288,6 +288,16 @@ real-time maps are NOT cached — they refresh on every run.)
 
 ## 9. Reliable freshness — the cron-job.org pinger (designed 2026-09-28, CREATED 2026-10-14 — job 8646758)
 
+**SUPERSEDED AS THE CADENCE CARRIER (2026-12-01):** the workflow now sustains
+itself — each `schedule:` event runs a job that scrapes, sleeps and re-scrapes
+every 2 h for ~4 h from inside the runner (public jobs may live 6 h), so one
+delivered event covers ~3 slots; two offset streams (`5 */2` + `35 2-22/2`)
+are two independent lotteries against GitHub's scheduler, which skipped the
+first slot of a 12/day cron outright on 2026-12-01. The pinger below is now an
+**optional extra starter** (it still runs once per dispatch, not looping):
+paste the PAT and it adds more refreshes; leave it dead and the loops alone
+must hold the cadence. Everything below stays accurate about the job itself.
+
 **Built.** The owner made the cron-job.org account on 2026-10-14 and the job below
 (id **8646758**, title "mad-arrivals dispatch") was created the same day through the
 console UI; the saved record was read back server-side and matches this spec. Until
@@ -617,9 +627,12 @@ back into its env file and a panel Start; the owner has not asked for this.
 ---
 
 ## 13. TL;DR for the impatient
-- Static site + GitHub workflow as the ONLY writer: its `schedule:` backstop fires
-  unreliably (2–5 h gaps), so the cron-job.org pinger (§9) is what keeps the
-  cadence. The pinger is **built since 2026-10-14** (account + job 8646758; crontab
+- Static site + GitHub workflow as the ONLY writer. GitHub's `schedule:` trigger
+  is only a STARTER — it drops slots even at 12/day (measured directly
+  2026-12-01) — so every scheduled run now LOOPS: the runner stays alive ~4 h
+  and re-scrapes every 2 h from inside the job, one delivered event covering
+  ~3 slots (see update-data.yml). The cron-job.org pinger (§9) is demoted to an
+  optional extra starter until its PAT paste happens. The pinger is **built since 2026-10-14** (account + job 8646758; crontab
   `5 */2 * * *` = every 2 h at :05 — owner's cadence call of 2026-12-01; the console
   job may still show the old `1,31 * * * *` until edited there), matching the
   workflow's schedule. **Owner TODO, one paste:** create the fine-grained PAT per §9

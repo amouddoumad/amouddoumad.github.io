@@ -8,9 +8,9 @@ to pay for.
 - `index.html` — the whole app (HTML/CSS/JS). Fetches `data.json`, renders in the browser.
 - `data.json` — the scraped arrivals data. Refreshed automatically by GitHub Actions.
 - `scrape.py` — standard-library Python scraper that writes `data.json`.
-- `.github/workflows/update-data.yml` — runs the scraper and commits `data.json`; triggered
-  every ~2 h by an external pinger (cron-job.org → `workflow_dispatch`) with the GitHub
-  cron as a backstop, because GitHub's scheduled runs are best-effort and under-fire badly.
+- `.github/workflows/update-data.yml` — runs the scraper and commits `data.json`. GitHub's
+  cron only STARTS a run (its scheduler under-fires badly); the started run then loops —
+  it stays alive ~4 h inside the runner and re-scrapes every 2 h from within (see HANDOFF §9).
 
 ## How it works
 
@@ -74,12 +74,14 @@ python -m http.server 8080
 
 ## Notes
 
-- **Freshness:** data is normally ≤2 h old — the in-repo cron fires every 2 hours at :05
-  (cadence set by the owner 2026-12-01), and an external job (cron-job.org, job 8646758)
-  is meant to POST the `workflow_dispatch` API on the same slots so the cadence actually
-  holds: GitHub under-fires schedules badly (measured again Nov 2026: ~3.5 events/day at a
-  48/day cron). The pinger only works once a fine-grained PAT (Actions: Read and write on
-  this repo) is pasted into its Authorization header — see HANDOFF §9.
+- **Freshness:** data is normally ≤2 h old (cadence set by the owner 2026-12-01).
+  GitHub's scheduler cannot be trusted as a clock — it delivers ~3.5 events/day at a
+  48/day cron and skips slots even at 12/day — so each scheduled run keeps itself
+  alive inside the free runner: scrape, publish, sleep, re-scrape, every 2 h for
+  ~4 h. Two offset cron streams feed the lottery; whichever landed last owns the
+  next slots. An external pinger (cron-job.org, job 8646758) can START extra runs
+  once a fine-grained PAT is pasted into its header — optional, not the carrier
+  (HANDOFF §9).
   The header shows the scrape time. (A "datos de hace …" staleness badge used to appear when
   the data aged past 30 min; the owner had it removed 2026-10-21 — freshness is watched from
   CI, not shown to drivers.)

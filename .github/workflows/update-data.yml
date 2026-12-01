@@ -2,17 +2,22 @@ name: Update arrivals data
 
 on:
   schedule:
-    # Every 2 hours at :05 (owner's call 2026-12-01, down from 2×/hour: "I am
-    # fine with updates every two hours... 00.05 2.05 4.05"). Cron is UTC, so
-    # Madrid wall-clock lands on odd hours in winter and even in summer — the
-    # 2-h spacing is the deal, not the parity. The cron-job.org pinger (HANDOFF
-    # §9, job 8646758) is meant to dispatch the same slots; GitHub under-fires
-    # schedules badly (measured again Nov 2026: ~3.5 runs/day at a 48/day cron,
-    # 98 events in 28 days), so when the pinger is alive IT carries the cadence.
+    # The schedule trigger is only a STARTER, not a clock. GitHub's scheduler
+    # cannot be trusted to deliver: at 48 slots/day it delivered ~3.5/day
+    # (Nov 2026, 98 events in 28 days), and on 2026-12-01 it skipped the very
+    # first slot of a 12/day cron outright. So each schedule event here just
+    # lights a runner, and the RUNNER keeps itself alive (loop in the job
+    # below): a scheduled run scrapes, publishes, sleeps, and repeats every
+    # 2 h for ~4 h from inside the job (public jobs may run 6 h). One lucky
+    # event therefore covers the next ~3 two-hour slots by itself. The two
+    # offset streams are two independent lotteries; whichever event fired
+    # last re-anchors the slots (see concurrency note). Owner's cadence call
+    # 2026-12-01: "I am fine with updates every two hours". Cron is UTC —
+    # Madrid wall-clock parity flips with DST; the 2-h spacing is the deal.
     - cron: "5 */2 * * *"
-  workflow_dispatch: {}        # manual run from the Actions tab AND the cron-job.org pinger
-                               # that guarantees the cadence (HANDOFF §9); the
-                               # schedule: below is only a backstop — GitHub under-fires it
+    - cron: "35 2-22/2 * * *"
+  workflow_dispatch: {}        # manual run from the Actions tab AND any external
+                               # pinger (HANDOFF §9) — starts in seconds, runs once
   push:
     branches: [ main ]
     paths:
@@ -23,13 +28,23 @@ on:
 permissions:
   contents: write
 
+# cancel-in-progress only looks dangerous with the loop, but it is exactly
+# right: a fresh scheduled event CANCELS the older loop and re-anchors the
+# next +2 h/+4 h updates from its own start time, so at most one loop lives
+# per stream family and the freshest one always owns the future slots.
+# Push/dispatch runs get their own group so they never cancel a loop; a
+# loop and a one-off colliding on data.json is handled by the rebase-and-
+# drop logic below.
 concurrency:
-  group: update-data
-  cancel-in-progress: false
+  group: update-data-${{ github.event_name }}
+  cancel-in-progress: true
 
 jobs:
   scrape:
     runs-on: ubuntu-latest
+    # Public jobs hard-cap at 6 h; the loop finishes in ~4 h. Ceiling here so
+    # GitHub never KILLS a run mid-push (a killed push can leave a mess).
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
 
@@ -37,21 +52,34 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Scrape arrivals -> data.json
-        run: python scrape.py
-
-      - name: Commit if changed
+      - name: Scrape and publish (scheduled runs loop every 2 h from inside)
+        env:
+          EVENT: ${{ github.event_name }}
         run: |
           git config user.name  "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -n "$(git status --porcelain data.json)" ]; then
-            git add data.json
-            git commit -m "data: refresh arrivals"
-            # an independent runner may have pushed data.json mid-scrape; rebase so
-            # the push lands, and if data.json itself conflicts, the remote commit
-            # is the newer one — drop ours rather than fail the run.
-            git pull --rebase origin main || { git rebase --abort; echo "remote data.json is newer — dropping our commit"; exit 0; }
-            git push
-          else
-            echo "No change in data.json"
-          fi
+          # Only schedule events loop: they are the ones that must self-sustain.
+          # A manual/pinger/push run is a one-shot refresh.
+          if [ "$EVENT" = "schedule" ]; then N=3; else N=1; fi
+          anchor=$(date +%s)
+          for i in $(seq 1 "$N"); do
+            echo "::group::scrape #$i / $N  ($(date -u '+%H:%M:%SZ'))"
+            python scrape.py
+            if [ -n "$(git status --porcelain data.json)" ]; then
+              git add data.json
+              git commit -m "data: refresh arrivals"
+              # a parallel runner may have pushed data.json mid-scrape; the
+              # remote commit is the newer one — drop ours, keep the loop.
+              git pull --rebase origin main || { git rebase --abort; echo "remote data.json is newer — dropping our commit"; }
+              git push
+            else
+              echo "No change in data.json"
+            fi
+            echo "::endgroup::"
+            if [ "$i" -lt "$N" ]; then
+              # sleep back to the exact anchor cadence (7200 s multiples), minus
+              # whatever scrape/commit time already took
+              rem=$(( anchor + i * 7200 - $(date +%s) ))
+              [ "$rem" -gt 60 ] && sleep "$rem"
+            fi
+          done
