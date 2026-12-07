@@ -367,7 +367,8 @@ def cer_realtime(items_by_stop):
     yet late reaching Chamartín). Returns ({stop_id: {trip_id: minutes | "X"}},
     note) — "X" = cancelled (or station skipped); only delays >= 1 min are
     recorded so the maps stay small. Missing trips simply run on time."""
-    ids_by_stop = {s: {it["t"] for it in lst} for s, lst in items_by_stop.items() if lst}
+    ids_by_stop = {s: {it.get("t") for it in lst if isinstance(it, dict) and it.get("t")}
+                   for s, lst in items_by_stop.items() if lst}
     if not ids_by_stop:
         return {}, "skip"
     try:
@@ -375,27 +376,34 @@ def cer_realtime(items_by_stop):
     except Exception as e:  # noqa: BLE001
         return {s: {} for s in ids_by_stop}, f"err_{type(e).__name__}"
     out = {s: {} for s in ids_by_stop}
-    for ent in feed.get("entity", []):
-        tu = ent.get("tripUpdate") or {}
-        tid = (tu.get("trip") or {}).get("tripId")
-        if tid is None:
-            continue
-        canceled = (tu.get("trip") or {}).get("scheduleRelationship") == "CANCELED"
-        stu_by_stop = {stu.get("stopId"): stu for stu in (tu.get("stopTimeUpdate") or [])}
-        for sid, ids in ids_by_stop.items():
-            if tid not in ids:
+    if not isinstance(feed, dict):
+        # a valid-JSON-but-not-object answer (null / list / error string) would
+        # crash feed.get — count it as "no updates" instead of killing the scrape
+        return out, "bad_payload"
+    try:
+        for ent in feed.get("entity", []):
+            tu = ent.get("tripUpdate") or {}
+            tid = (tu.get("trip") or {}).get("tripId")
+            if tid is None:
                 continue
-            stu = stu_by_stop.get(sid)
-            if canceled or (stu is not None and stu.get("scheduleRelationship") == "SKIPPED"):
-                out[sid][tid] = "X"
-                continue
-            delay = tu.get("delay")  # trip-level fallback
-            if stu is not None:
-                a = (stu.get("arrival") or {}).get("delay")
-                if isinstance(a, (int, float)):
-                    delay = a
-            if isinstance(delay, (int, float)) and abs(delay) >= 60:
-                out[sid][tid] = round(delay / 60)
+            canceled = (tu.get("trip") or {}).get("scheduleRelationship") == "CANCELED"
+            stu_by_stop = {stu.get("stopId"): stu for stu in (tu.get("stopTimeUpdate") or [])}
+            for sid, ids in ids_by_stop.items():
+                if tid not in ids:
+                    continue
+                stu = stu_by_stop.get(sid)
+                if canceled or (stu is not None and stu.get("scheduleRelationship") == "SKIPPED"):
+                    out[sid][tid] = "X"
+                    continue
+                delay = tu.get("delay")  # trip-level fallback
+                if stu is not None:
+                    a = (stu.get("arrival") or {}).get("delay")
+                    if isinstance(a, (int, float)):
+                        delay = a
+                if isinstance(delay, (int, float)) and abs(delay) >= 60:
+                    out[sid][tid] = round(delay / 60)
+    except Exception as e:  # noqa: BLE001 — a malformed entity must not take
+        return out, f"bad_{type(e).__name__}"  # the whole iteration down with it
     return out, f"ok_{sum(len(m) for m in out.values())}"
 
 

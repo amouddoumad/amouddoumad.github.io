@@ -46,9 +46,9 @@ jobs:
     # GitHub never KILLS a run mid-push (a killed push can leave a mess).
     timeout-minutes: 330
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5   # v5+ runs on Node 24 (v4 was flagged deprecated)
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6   # v6+ runs on Node 24
         with:
           python-version: "3.12"
 
@@ -62,16 +62,25 @@ jobs:
           # A manual/pinger/push run is a one-shot refresh.
           if [ "$EVENT" = "schedule" ]; then N=3; else N=1; fi
           anchor=$(date +%s)
+          LASTFAIL=0
           for i in $(seq 1 "$N"); do
+            # red must reflect the FINAL state only: a failed iteration warns
+            # and the loop keeps retrying, so one bad feed blip (10 of 29
+            # schedule runs died fail-fast before 2026-12-07) cannot end the
+            # run's remaining refreshes
+            LASTFAIL=0
             echo "::group::scrape #$i / $N  ($(date -u '+%H:%M:%SZ'))"
-            python scrape.py
+            if python scrape.py; then :; else
+              LASTFAIL=1
+              echo "::warning::scrape iteration $i exited non-zero — previous data kept, continuing"
+            fi
             if [ -n "$(git status --porcelain data.json)" ]; then
               git add data.json
               git commit -m "data: refresh arrivals"
               # a parallel runner may have pushed data.json mid-scrape; the
               # remote commit is the newer one — drop ours, keep the loop.
-              git pull --rebase origin main || { git rebase --abort; echo "remote data.json is newer — dropping our commit"; }
-              git push
+              git pull --rebase origin main || { git rebase --abort; echo "remote data.json is newer — dropping our commit"; LASTFAIL=0; }
+              git push || { LASTFAIL=1; echo "::warning::push failed — next iteration retries"; }
             else
               echo "No change in data.json"
             fi
@@ -83,3 +92,6 @@ jobs:
               [ "$rem" -gt 60 ] && sleep "$rem"
             fi
           done
+          # exit red only when the LAST iteration failed — i.e. when the
+          # published data would actually be stale
+          exit $LASTFAIL

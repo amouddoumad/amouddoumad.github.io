@@ -318,6 +318,23 @@ removing the task with
 The cadence is now carried by three independent starters — the GitHub lottery,
 this machine, and (if pasted) the pinger — any one of which covers a slot.
 
+**Loop hardening (2026-12-07).** Over Dec 2–7, 10 of 29 completed schedule
+runs died fail-fast: one iteration's scrape crash killed the run's remaining
+iterations (the 9 "cancelled" entries are the re-anchor design working, not
+errors). The owner-visible one (2026-12-07, started 16:03Z) published
+iteration 1, then died on iteration 2 at ~18:04Z. Exact tracebacks are
+unreadable without a token (the logs API answers 403 anonymously), so the
+cause below is the prime suspect found by code audit, not proven:
+`cer_realtime` was the ONE unguarded parse path in `scrape.py` — a valid
+JSON-but-not-object answer from Renfe's GTFS-RT endpoint (null/list/error
+string) would crash `feed.get` and exit 1. Fixes: (1) that path now returns a
+`bad_payload`/`bad_*` note (UI shows no live badge, same as other RT errors)
+instead of crashing; (2) the workflow loop no longer dies on a failed
+iteration — it emits a `::warning::` annotation, keeps retrying, and exits red
+only when the FINAL iteration failed (published data actually stale). Also
+bumped checkout@v4→v5 and setup-python@v5→v6, clearing the Node.js 20
+deprecation warning.
+
 **Built.** The owner made the cron-job.org account on 2026-10-14 and the job below
 (id **8646758**, title "mad-arrivals dispatch") was created the same day through the
 console UI; the saved record was read back server-side and matches this spec. Until
