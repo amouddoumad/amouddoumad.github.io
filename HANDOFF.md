@@ -354,6 +354,21 @@ task now sets `-WakeToRun` so a sleeping laptop (on AC) wakes for 00:05.
 and 05:25Z on Dec 11. A powered-off laptop still leaves a window that only the
 pinger PAT closes.
 
+**Rolling-window table (same day, owner's proposal, adopted).** The Hoy table
+is no longer a fixed 0–23 calendar day: `rowPlan()` shows the 6 hours before
+NOW_H and the 18 after, and where the horizon crosses midnight the new day's
+hours follow a dashed "Mañana · <date>" divider (`.daydiv` CSS). Before 06:00
+the window clamps to 00:00 — yesterday's data no longer exists and the 18-h
+horizon fits inside today; with no tomorrow data the crossing degrades to the
+full today. STALE mode windows the new day's schedule identically, clamped at
+23:00 (its "tomorrow" is unfetched). The Mañana toggle keeps the full
+calendar-tomorrow view. Because the same hour now appears on both sides of the
+divider, open rows are keyed `t<h>`/`n<h>` (was a bare hour number), and
+`detailFor(h, next)` reads the matching day's arrays; Cercanías sections stay
+on the pre-midnight rows only. Verified by extracting `rowPlan` from the file
+and running 11 scenarios (afternoon/6am/5am/2am/midnight/11pm/no-tomorrow-
+data/toggle/STALE/no-clock) — all pass; `node --check` clean.
+
 **Built.** The owner made the cron-job.org account on 2026-10-14 and the job below
 (id **8646758**, title "mad-arrivals dispatch") was created the same day through the
 console UI; the saved record was read back server-side and matches this spec. Until

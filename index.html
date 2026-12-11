@@ -135,6 +135,12 @@
     font-weight:750; cursor:pointer; letter-spacing:.2px}
   .xrow:active{background:color-mix(in srgb,var(--ink) 5%,transparent)}
   .xrow + .trow{border-top:1px solid var(--line)}
+  .daydiv{display:flex; align-items:center; justify-content:center; padding:7px 12px;
+    color:var(--muted); font-size:11px; font-weight:800; letter-spacing:.08em; text-transform:uppercase;
+    border-top:1px dashed color-mix(in srgb,var(--ink) 30%,transparent);
+    border-bottom:1px dashed color-mix(in srgb,var(--ink) 30%,transparent);
+    background:color-mix(in srgb,var(--ink) 3%,transparent)}
+  .daydiv + .trow{border-top:0}
 
   /* ---------- cercanías strip (out of ranking, own card) ---------- */
   .cerstrip{margin-top:10px; background:var(--card); border:1px solid var(--line); border-radius:14px;
@@ -320,7 +326,7 @@ let RAWF=[],RAWT=[],RAWTCH=[],FLIGHTS_N=[],TRAINSN=[],TRAINSC=[],NEXT_DAY='',DAY
    instead of labelling yesterday "Hoy" (owner report 2026-12-11). The 5-min poll
    clears it automatically when the new day's live data lands. */
 let STALE=false;
-let selected=new Set(),openHour=null,pastOpen=false,heroWhen='now',BOOTED=false;
+let selected=new Set(),openKey=null,pastOpen=false,heroWhen='now',BOOTED=false;
 
 function madridHour(){
   try{ const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Madrid',hour:'2-digit',hour12:false}).formatToParts(new Date());
@@ -356,7 +362,7 @@ function applyDay(){
 }
 function setDay(d){ if(DAY===d) return;
   if(d==='next'&&!FLIGHTS_N.length) return;
-  DAY=d; applyDay(); openHour=null; pastOpen=false; renderAll(); }
+  DAY=d; applyDay(); openKey=null; pastOpen=false; renderAll(); }
 
 /* Header shows only the scrape clock. The old amber/red "datos de hace X" warning was
    removed by owner request (2026-10-21) — it read as "broken" to drivers; freshness is
@@ -433,16 +439,41 @@ function renderCards(){
   });
 }
 
-/* ---------- unified hourly table (airport + Atocha + Chamartín LD) ---------- */
+/* ---------- unified hourly table (airport + Atocha + Chamartín LD) ----------
+   Rolling window, not a fixed calendar day (owner's call 2026-12-11): the 6
+   hours before NOW_H and the 18 after. Where the horizon crosses midnight the
+   new day's hours follow a dashed "Mañana" divider — the boundary is visible
+   instead of surprising. Before 06:00 the window clamps to 00:00 (yesterday's
+   data is gone, and after midnight the 18-h horizon fits inside today). The
+   Mañana toggle keeps the full calendar-tomorrow view. */
+function rowPlan(){
+  const full=()=>({rows:Array.from({length:24},(_,h)=>({h,next:false})),divider:false});
+  if(NOW_H<0) return full();                        // no clock → plain calendar day
+  if(STALE){                                        // active arrays are already the new day; its "tomorrow" is unfetched
+    const start=Math.max(NOW_H-6,0), end=Math.min(NOW_H+18,23);
+    return {rows:Array.from({length:end-start+1},(_,i)=>({h:start+i,next:false})),divider:false};
+  }
+  if(DAY==='next') return full();                   // calendar-tomorrow view
+  const cross=NOW_H+18>=24&&FLIGHTS_N.length>0;
+  const start=Math.max(NOW_H-6,0), end=cross?23:Math.min(NOW_H+18,23), rows=[];
+  for(let h=start;h<=end;h++) rows.push({h,next:false});
+  if(cross) for(let h=0;h<=NOW_H+18-24;h++) rows.push({h,next:true});
+  return {rows,divider:cross};
+}
 const gridCss=n=>`grid-template-columns:88px repeat(${n},1fr)`;
 function renderTable(){
   const cols=activeTerms();
   const n=cols.length+2;
-  const grid={}; for(let h=0;h<24;h++){grid[h]={};cols.forEach(c=>grid[h][c]=0);}
+  const {rows,divider}=rowPlan();
+  const grid={},gridN={};
+  for(let h=0;h<24;h++){grid[h]={};gridN[h]={};cols.forEach(c=>{grid[h][c]=0;gridN[h][c]=0;});}
   FLIGHTS.forEach(f=>{ if(selected.has(f.terminal)) grid[f.hour][f.terminal]++; });
-  const mxT={}; cols.forEach(c=>{ mxT[c]=1; for(let h=0;h<24;h++)mxT[c]=Math.max(mxT[c],grid[h][c]); });
+  if(rows.some(r=>r.next)) FLIGHTS_N.forEach(f=>{ if(selected.has(f.terminal)) gridN[f.hour][f.terminal]++; });
+  const mxT={}; cols.forEach(c=>{ mxT[c]=1; rows.forEach(r=>{ mxT[c]=Math.max(mxT[c],(r.next?gridN:grid)[r.h][c]); }); });
+  const trs=r=>r.next?TRAINSN:TRAINS, trsch=r=>r.next?TRAINSC:TRAINSC;
   let mxLD=1,mxLDch=1;
-  for(let h=0;h<24;h++){ mxLD=Math.max(mxLD,trainsAt(h)); mxLDch=Math.max(mxLDch,trainsChAt(h)); }
+  rows.forEach(r=>{ mxLD=Math.max(mxLD,trs(r).filter(t=>t.hour===r.h).length);
+                    mxLDch=Math.max(mxLDch,trsch(r).filter(t=>t.hour===r.h).length); });
   const heat=(v,mx,col)=>{ const a=v?Math.round(10+55*v/mx):0;
     return `<div class="cell ${v?'':'z'}"><span class="heat" ${v?`style="background:color-mix(in srgb, ${col} ${a}%, transparent)"`:''}>${v||'·'}</span></div>`; };
   const th=document.getElementById('airThead');
@@ -451,25 +482,33 @@ function renderTable(){
     `<div class="ld">Atocha</div><div class="chm">Chamartín</div>`;
   const tb=document.getElementById('airBody'); tb.innerHTML='';
   const past=((DAY==='today'||STALE)&&NOW_H>0)?NOW_H:0;  // STALE shows the real today (schedule) → collapse applies; pure tomorrow is all future
-  if(past>0){
+  const pastN=rows.filter(r=>!r.next&&r.h<past).length;
+  if(pastN>0){
     const x=document.createElement('div'); x.className='xrow';
-    x.textContent=pastOpen?`▾ Ocultar horas anteriores`:`▸ Ver ${past} hora${past>1?'s':''} anterior${past>1?'es':''}`;
+    x.textContent=pastOpen?`▾ Ocultar horas anteriores`:`▸ Ver ${pastN} hora${pastN>1?'s':''} anterior${pastN>1?'es':''}`;
     x.onclick=()=>{ pastOpen=!pastOpen; renderTable(); };
     tb.appendChild(x);
   }
-  for(let h=0;h<24;h++){
-    if(h<past && !pastOpen) continue;
-    let tot=0; cols.forEach(c=>tot+=grid[h][c]);
-    const ld=trainsAt(h), ldch=trainsChAt(h);
-    const isNow=((DAY==='today'||STALE)&&h===NOW_H), row=document.createElement('div');
-    row.className=`trow ${(tot+ld+ldch)===0?'empty':''} ${isNow?'now':''} ${openHour===h?'open':''}`;
+  let divDone=false;
+  for(const r of rows){
+    if(divider&&!divDone&&r.next){
+      const dv=document.createElement('div'); dv.className='daydiv';
+      dv.textContent=`Mañana · ${dayLabel(NEXT_DAY)}`;
+      tb.appendChild(dv); divDone=true;
+    }
+    const h=r.h, g=r.next?gridN:grid;
+    if(!r.next&&h<past && !pastOpen) continue;
+    const ld=trs(r).filter(t=>t.hour===h).length, ldch=trsch(r).filter(t=>t.hour===h).length;
+    let tot=0; cols.forEach(c=>tot+=g[h][c]);
+    const isNow=(!r.next&&(DAY==='today'||STALE)&&h===NOW_H), key=(r.next?'n':'t')+h, row=document.createElement('div');
+    row.className=`trow ${(tot+ld+ldch)===0?'empty':''} ${isNow?'now':''} ${openKey===key?'open':''}`;
     row.style.cssText=gridCss(n);
     row.innerHTML=`<div class="h">${isNow?'':'<span class="chev">▶</span>'}${hh(h)}${isNow?' <span class="nowchip">AHORA</span>':''}</div>`+
-      cols.map(c=>heat(grid[h][c],mxT[c],COLOR[c])).join('')+
+      cols.map(c=>heat(g[h][c],mxT[c],COLOR[c])).join('')+
       heat(ld,mxLD,COLOR.ATO)+heat(ldch,mxLDch,COLOR.CHM);
-    row.onclick=()=>{ openHour=(openHour===h?null:h); renderTable(); };
+    row.onclick=()=>{ openKey=(openKey===key?null:key); renderTable(); };
     tb.appendChild(row);
-    if(openHour===h){ const d=document.createElement('div'); d.className='detail'; d.appendChild(detailFor(h)); tb.appendChild(d); }
+    if(openKey===key){ const d=document.createElement('div'); d.className='detail'; d.appendChild(detailFor(h,r.next)); tb.appendChild(d); }
   }
   document.getElementById('tblTag').textContent=
     ((DAY==='next'||STALE)?'programación · ':'')+
@@ -525,10 +564,10 @@ function cerSection(box,h,title,b){
   const notes=[]; if(b.del)notes.push(`${b.del} con retraso ≥5 min`); if(b.can)notes.push(`${b.can} cancelado${b.can>1?'s':''}`);
   if(notes.length) box.insertAdjacentHTML('beforeend',`<div class="rtnote">⏱ ${notes.join(' · ')}</div>`);
 }
-function detailFor(h){
+function detailFor(h,next){
   const box=document.createElement('div');
   const sec=t=>{ const s=document.createElement('div'); s.className='dsec'; s.textContent=t; return s; };
-  const fl=FLIGHTS.filter(f=>f.hour===h&&selected.has(f.terminal));
+  const fl=(next?FLIGHTS_N:FLIGHTS).filter(f=>f.hour===h&&selected.has(f.terminal));
   box.appendChild(sec(`✈ Vuelos · ${fl.length}`));
   if(!fl.length){ box.insertAdjacentHTML('beforeend','<div class="none">Sin vuelos esta hora.</div>'); }
   else{
@@ -542,10 +581,10 @@ function detailFor(h){
         `<span class="oterm" style="color:${COLOR[o.terminal]};background:color-mix(in srgb,${COLOR[o.terminal]} 16%,transparent)">${o.terminal}</span>`;
       box.appendChild(r); });
   }
-  ldSection(box,h,'🚄 Atocha LD',TRAINS,'var(--atocha)');
-  ldSection(box,h,'🚄 Chamartín LD',TRAINS_CH,'var(--cham)');
-  if(DAY==='today'&&CER.length)cerSection(box,h,'🚈 Cercanías Atocha',CERH[h]);
-  if(DAY==='today'&&CER_CH.length)cerSection(box,h,'🚈 Cercanías Chamartín',CERH_CH[h]);
+  ldSection(box,h,'🚄 Atocha LD',next?TRAINSN:TRAINS,'var(--atocha)');
+  ldSection(box,h,'🚄 Chamartín LD',next?TRAINSC:TRAINSC,'var(--cham)');
+  if(!next&&DAY==='today'&&CER.length)cerSection(box,h,'🚈 Cercanías Atocha',CERH[h]);
+  if(!next&&DAY==='today'&&CER_CH.length)cerSection(box,h,'🚈 Cercanías Chamartín',CERH_CH[h]);
   return box;
 }
 
@@ -662,11 +701,13 @@ document.getElementById('dayToday').onclick=()=>setDay('today');
 document.getElementById('dayNext').onclick=()=>setDay('next');
 collapse('airOrigToggle','airOrigins'); collapse('trOrigToggle','trOrigins'); collapse('chOrigToggle','chOrigins');
 document.getElementById('refreshBtn').onclick=()=>loadData(true);
-document.getElementById('resetBtn').onclick=()=>{ selected=new Set(ACT); openHour=null; renderCards(); renderTable(); renderAirOrigins(); };
+document.getElementById('resetBtn').onclick=()=>{ selected=new Set(ACT); openKey=null; renderCards(); renderTable(); renderAirOrigins(); };
 /* tapping a strip cell opens that hour's detail in the table above */
 document.getElementById('cerStrip').addEventListener('click',e=>{
   const c=e.target.closest('.cscell'); if(!c)return;
-  const h=+c.dataset.h; openHour=(openHour===h?null:h); renderTable();
+  const h=+c.dataset.h, k='t'+h;
+  if(h<NOW_H) pastOpen=true;   // strip clicks on collapsed past hours must reveal the row
+  openKey=(openKey===k?null:k); renderTable();
   const d=document.querySelector('.detail'); if(d)d.scrollIntoView({behavior:'smooth',block:'center'});
 });
 
