@@ -335,6 +335,25 @@ only when the FINAL iteration failed (published data actually stale). Also
 bumped checkout@v4→v5 and setup-python@v5→v6, clearing the Node.js 20
 deprecation warning.
 
+**Midnight day-rollover (2026-12-11, owner report).** After midnight the
+dashboard still showed yesterday and the driver had to tap Mañana to see the
+new day. Evidence: Dec 10→11 the last night write was 22:05 local (day=Dec 10)
+and the rollover landed 02:25 Madrid (day=Dec 11) — a 2.5 h window where
+data.json's day label was simply behind; Dec 9→10 same shape, shorter
+(rollover 00:35). The scraper labels "today" from the airport board's clock, so
+the file is correct the moment it is written; the gap is a WRITER gap (laptop
+asleep at 00:05 + GitHub's schedule lottery), not a date bug. Fixes:
+(1) UI `STALE` mode — when the device's Madrid date is past `meta.day` and
+`next_day` equals it, the app shows the Mañana arrays (the new day's published
+schedule) as the main view, hides the Hoy/Mañana toggle (its labels would lie),
+keeps the programación tag plus real AHORA/past-hour behaviour; the existing
+5-min poll flips back to live Hoy automatically when the new day lands, and a
+new visibility-change poll makes the morning reopen instant. (2) The carrier
+task now sets `-WakeToRun` so a sleeping laptop (on AC) wakes for 00:05.
+(3) GitHub's overnight runs remain the backup — they delivered 01:25, 03:24
+and 05:25Z on Dec 11. A powered-off laptop still leaves a window that only the
+pinger PAT closes.
+
 **Built.** The owner made the cron-job.org account on 2026-10-14 and the job below
 (id **8646758**, title "mad-arrivals dispatch") was created the same day through the
 console UI; the saved record was read back server-side and matches this spec. Until

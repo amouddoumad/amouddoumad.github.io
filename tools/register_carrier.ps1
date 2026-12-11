@@ -22,7 +22,11 @@ $start = $now.Date.AddHours($h).AddMinutes(5)
 if ($start -le $now) { $start = $start.AddHours(2) }
 $trigger = New-ScheduledTaskTrigger -Once -At $start `
   -RepetitionInterval (New-TimeSpan -Hours 2)
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable `
+# -WakeToRun: pull a sleeping laptop (on AC) out of sleep for the 00:05 slot, so
+# the new day is published before the overnight window can mislabel it (owner
+# report 2026-12-11). A fully powered-off laptop cannot be woken — GitHub's
+# overnight schedule runs are the backup there.
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun `
   -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
   -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 45)
 
